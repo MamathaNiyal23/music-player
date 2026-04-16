@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Song } from '@/types/Song';
 
 type AudioSound = unknown;
+type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
 
 interface PlayerState {
   currentSong: Song | null;
@@ -15,6 +16,9 @@ interface PlayerState {
   sound: AudioSound | null;
   isLoading: boolean;
   error: string | null;
+  permissionStatus: PermissionStatus;
+  songs: Song[];
+  isLoadingSongs: boolean;
 
   play: (song?: Song) => void;
   pause: () => void;
@@ -25,6 +29,9 @@ interface PlayerState {
   toggleRepeat: () => void;
   toggleShuffle: () => void;
   setError: (error: string | null) => void;
+  setPermissionStatus: (status: PermissionStatus) => void;
+  setSongs: (songs: Song[]) => void;
+  setLoadingSongs: (isLoading: boolean) => void;
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -39,6 +46,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   sound: null,
   isLoading: false,
   error: null,
+  permissionStatus: 'undetermined',
+  songs: [],
+  isLoadingSongs: false,
 
   play: (song) => {
     const { queue, queueIndex } = get();
@@ -92,4 +102,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
 
   setError: (error) => set({ error }),
+
+  setPermissionStatus: (status) => set({ permissionStatus: status }),
+
+  setSongs: (songs) => set({ songs }),
+
+  setLoadingSongs: (isLoading) => set({ isLoadingSongs: isLoading }),
 }));

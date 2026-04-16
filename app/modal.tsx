@@ -1,5 +1,5 @@
-import { Link } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { StyleSheet, View, TouchableOpacity } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/utils/colors';
@@ -9,9 +9,9 @@ export default function NowPlayingScreen() {
   return (
     <View style={styles.container}>
       <ThemedText type="title">Now Playing</ThemedText>
-      <Link href="/" dismissTo style={styles.link}>
+      <TouchableOpacity style={styles.link} onPress={() => router.dismiss()}>
         <ThemedText type="link">Close</ThemedText>
-      </Link>
+      </TouchableOpacity>
     </View>
   );
 }
