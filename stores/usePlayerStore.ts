@@ -1,7 +1,7 @@
 import { create } from 'zustand';
+import { Audio, type AVPlaybackStatus } from 'expo-av';
 import type { Song } from '@/types/Song';
 
-type AudioSound = unknown;
 type PermissionStatus = 'granted' | 'denied' | 'blocked' | 'undetermined';
 
 interface PlayerState {
@@ -13,18 +13,20 @@ interface PlayerState {
   queueIndex: number;
   repeatMode: 'off' | 'all' | 'one';
   isShuffled: boolean;
-  sound: AudioSound | null;
   isLoading: boolean;
   error: string | null;
   permissionStatus: PermissionStatus;
   songs: Song[];
   isLoadingSongs: boolean;
+  sound: Audio.Sound | null;
 
-  play: (song?: Song) => void;
-  pause: () => void;
-  next: () => void;
-  previous: () => void;
-  seek: (position: number) => void;
+  playSong: (song: Song, queue?: Song[], index?: number) => Promise<void>;
+  play: () => Promise<void>;
+  pause: () => Promise<void>;
+  togglePlayPause: () => Promise<void>;
+  next: () => Promise<void>;
+  previous: () => Promise<void>;
+  seek: (positionMs: number) => Promise<void>;
   setQueue: (songs: Song[], startIndex?: number) => void;
   toggleRepeat: () => void;
   toggleShuffle: () => void;
@@ -32,6 +34,13 @@ interface PlayerState {
   setPermissionStatus: (status: PermissionStatus) => void;
   setSongs: (songs: Song[]) => void;
   setLoadingSongs: (isLoading: boolean) => void;
+  unloadSound: () => Promise<void>;
+}
+
+async function loadAndPlaySound(sound: Audio.Sound, uri: string): Promise<void> {
+  await sound.unloadAsync();
+  await sound.loadAsync({ uri });
+  await sound.playAsync();
 }
 
 export const usePlayerStore = create<PlayerState>((set, get) => ({
@@ -43,54 +52,141 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   queueIndex: 0,
   repeatMode: 'off',
   isShuffled: false,
-  sound: null,
   isLoading: false,
   error: null,
   permissionStatus: 'undetermined',
   songs: [],
   isLoadingSongs: false,
+  sound: null,
 
-  play: (song) => {
-    const { queue, queueIndex } = get();
-    if (song) {
-      const index = queue.findIndex((s) => s.id === song.id);
-      set({ currentSong: song, queueIndex: index >= 0 ? index : queueIndex });
+  playSong: async (song: Song, queue?: Song[], index?: number) => {
+    const state = get();
+    set({ isLoading: true, error: null });
+
+    try {
+      let { sound: currentSound } = state;
+
+      if (!currentSound) {
+        const { sound } = await Audio.Sound.createAsync({ uri: song.uri });
+        currentSound = sound;
+        set({ sound: currentSound });
+
+        currentSound.setOnPlaybackStatusUpdate((status: AVPlaybackStatus) => {
+          if (!status.isLoaded) return;
+
+          set({
+            isPlaying: status.isPlaying,
+            position: status.positionMillis,
+            duration: status.durationMillis || 0,
+          });
+
+          if (status.didJustFinish && !status.isLooping) {
+            get().next();
+          }
+        });
+      } else {
+        await loadAndPlaySound(currentSound, song.uri);
+      }
+
+      if (queue) {
+        set({
+          queue,
+          queueIndex: index ?? queue.findIndex((s) => s.id === song.id),
+          currentSong: song,
+          isLoading: false,
+        });
+      } else {
+        set({ currentSong: song, isLoading: false });
+      }
+    } catch (err) {
+      set({ error: 'playback_failed', isLoading: false });
     }
-    set({ isPlaying: true });
   },
 
-  pause: () => set({ isPlaying: false }),
+  play: async () => {
+    const { sound, isPlaying } = get();
+    if (sound && !isPlaying) {
+      await sound.playAsync();
+    }
+  },
 
-  next: () => {
-    const { queue, queueIndex, repeatMode } = get();
-    if (queue.length === 0) return;
+  pause: async () => {
+    const { sound, isPlaying } = get();
+    if (sound && isPlaying) {
+      await sound.pauseAsync();
+    }
+  },
+
+  togglePlayPause: async () => {
+    const { sound, isPlaying, play, pause } = get();
+    if (!sound) return;
+    if (isPlaying) {
+      await pause();
+    } else {
+      await play();
+    }
+  },
+
+  next: async () => {
+    const { queue, queueIndex, repeatMode, sound: currentSound, currentSong } = get();
+
+    if (queue.length === 0 || !currentSound) return;
 
     let nextIndex = queueIndex + 1;
+
     if (nextIndex >= queue.length) {
       if (repeatMode === 'all') {
         nextIndex = 0;
       } else {
+        await currentSound.stopAsync();
+        set({ isPlaying: false, position: 0 });
         return;
       }
     }
-    set({ queueIndex: nextIndex, currentSong: queue[nextIndex] });
+
+    const nextSong = queue[nextIndex];
+    set({ currentSong: nextSong, queueIndex: nextIndex });
+
+    try {
+      await loadAndPlaySound(currentSound, nextSong.uri);
+    } catch (err) {
+      set({ error: 'playback_failed' });
+    }
   },
 
-  previous: () => {
-    const { queue, queueIndex, position } = get();
-    if (queue.length === 0) return;
+  previous: async () => {
+    const { queue, queueIndex, position, sound: currentSound } = get();
+
+    if (queue.length === 0 || !currentSound) return;
+
     if (position > 3000) {
+      await currentSound.setPositionAsync(0);
       set({ position: 0 });
       return;
     }
+
     const prevIndex = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
-    set({ queueIndex: prevIndex, currentSong: queue[prevIndex] });
+    const prevSong = queue[prevIndex];
+    set({ currentSong: prevSong, queueIndex: prevIndex });
+
+    try {
+      await loadAndPlaySound(currentSound, prevSong.uri);
+    } catch (err) {
+      set({ error: 'playback_failed' });
+    }
   },
 
-  seek: (position) => set({ position }),
+  seek: async (positionMs: number) => {
+    const { sound } = get();
+    if (sound) {
+      await sound.setPositionAsync(positionMs);
+      set({ position: positionMs });
+    }
+  },
 
-  setQueue: (songs, startIndex = 0) =>
-    set({ queue: songs, queueIndex: startIndex, currentSong: songs[startIndex] || null }),
+  setQueue: (songs, startIndex = 0) => {
+    set({ queue: songs, queueIndex: startIndex, currentSong: songs[startIndex] || null });
+  },
 
   toggleRepeat: () =>
     set((state) => {
@@ -108,4 +204,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
   setSongs: (songs) => set({ songs }),
 
   setLoadingSongs: (isLoading) => set({ isLoadingSongs: isLoading }),
+
+  unloadSound: async () => {
+    const { sound } = get();
+    if (sound) {
+      await sound.unloadAsync();
+      set({ sound: null });
+    }
+  },
 }));

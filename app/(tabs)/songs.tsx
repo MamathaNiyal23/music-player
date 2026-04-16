@@ -1,5 +1,15 @@
-import { useEffect, useCallback } from 'react';
-import { StyleSheet, View, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { useEffect, useCallback, useState, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  FlatList,
+  ActivityIndicator,
+  TouchableOpacity,
+  TextInput,
+  Pressable,
+  Text,
+  RefreshControl,
+} from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { Colors } from '@/utils/colors';
 import { Spacing } from '@/utils/spacing';
@@ -14,6 +24,8 @@ import { fetchAllSongs } from '@/services/musicDiscovery';
 import { PermissionDenied } from '@/components/permission-denied';
 import type { Song } from '@/types/Song';
 
+type SortOption = 'A-Z' | 'Z-A' | 'Artist' | 'Duration';
+
 export default function SongsScreen() {
   const {
     permissionStatus,
@@ -22,7 +34,12 @@ export default function SongsScreen() {
     setSongs,
     isLoadingSongs,
     setLoadingSongs,
+    playSong,
   } = usePlayerStore();
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortOption, setSortOption] = useState<SortOption>('A-Z');
+  const [showSortMenu, setShowSortMenu] = useState(false);
 
   const loadSongs = useCallback(async () => {
     setLoadingSongs(true);
@@ -54,11 +71,11 @@ export default function SongsScreen() {
 
     const init = async () => {
       let status = await getPermissionStatus();
-      
+
       if (status === 'undetermined') {
         status = await requestPermission();
       }
-      
+
       if (isMounted) {
         setPermissionStatus(status);
 
@@ -86,11 +103,60 @@ export default function SongsScreen() {
     };
   }, [setPermissionStatus, loadSongs]);
 
-  const renderSong = ({ item }: { item: Song }) => (
-    <View style={styles.songItem}>
-      <ThemedText>{item.title}</ThemedText>
-      <ThemedText type="subtitle">{item.artist}</ThemedText>
-    </View>
+  const filteredAndSortedSongs = useMemo(() => {
+    let result = [...songs];
+
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      result = result.filter(
+        (song) =>
+          song.title.toLowerCase().includes(query) ||
+          song.artist.toLowerCase().includes(query)
+      );
+    }
+
+    result.sort((a, b) => {
+      switch (sortOption) {
+        case 'A-Z':
+          return a.title.localeCompare(b.title);
+        case 'Z-A':
+          return b.title.localeCompare(a.title);
+        case 'Artist':
+          return a.artist.localeCompare(b.artist);
+        case 'Duration':
+          return b.duration - a.duration;
+        default:
+          return 0;
+      }
+    });
+
+    return result;
+  }, [songs, searchQuery, sortOption]);
+
+  const handleSongPress = useCallback(
+    (song: Song, index: number) => {
+      playSong(song, filteredAndSortedSongs, index);
+    },
+    [playSong, filteredAndSortedSongs]
+  );
+
+  const renderSong = useCallback(
+    ({ item, index }: { item: Song; index: number }) => (
+      <Pressable
+        style={styles.songItem}
+        onPress={() => handleSongPress(item, index)}>
+        <View style={styles.songInfo}>
+          <Text style={styles.songTitle} numberOfLines={1}>
+            {item.title}
+          </Text>
+          <Text style={styles.songArtist} numberOfLines={1}>
+            {item.artist}
+          </Text>
+        </View>
+        <Text style={styles.playIcon}>▶</Text>
+      </Pressable>
+    ),
+    [handleSongPress]
   );
 
   if (permissionStatus === 'denied' || permissionStatus === 'blocked') {
@@ -102,40 +168,92 @@ export default function SongsScreen() {
     );
   }
 
-  if (isLoadingSongs || permissionStatus === 'undetermined') {
+  if ((isLoadingSongs || permissionStatus === 'undetermined') && songs.length === 0) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color={Colors.primary} />
         <ThemedText type="subtitle" style={styles.loadingText}>
-          Requesting permission...
+          Loading songs...
         </ThemedText>
-      </View>
-    );
-  }
-
-  if (songs.length === 0) {
-    return (
-      <View style={styles.centered}>
-        <ThemedText type="subtitle">No songs found</ThemedText>
-        <ThemedText type="subtitle" style={styles.subText}>
-          Your music library is empty
-        </ThemedText>
-        <TouchableOpacity style={styles.retryButton} onPress={loadSongs}>
-          <ThemedText type="defaultSemiBold" style={styles.retryText}>
-            Retry
-          </ThemedText>
-        </TouchableOpacity>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
+      <View style={styles.header}>
+        <View style={styles.searchContainer}>
+          <Text style={styles.searchIcon}>🔍</Text>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search songs..."
+            placeholderTextColor={Colors.textTertiary}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <Text style={styles.clearIcon}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        <View style={styles.sortContainer}>
+          <TouchableOpacity
+            style={styles.sortButton}
+            onPress={() => setShowSortMenu(!showSortMenu)}>
+            <Text style={styles.sortButtonText}>Sort: {sortOption}</Text>
+          </TouchableOpacity>
+          {showSortMenu && (
+            <View style={styles.sortMenu}>
+              {(['A-Z', 'Z-A', 'Artist', 'Duration'] as SortOption[]).map((option) => (
+                <TouchableOpacity
+                  key={option}
+                  style={[
+                    styles.sortMenuItem,
+                    sortOption === option && styles.sortMenuItemActive,
+                  ]}
+                  onPress={() => {
+                    setSortOption(option);
+                    setShowSortMenu(false);
+                  }}>
+                  <Text
+                    style={[
+                      styles.sortMenuItemText,
+                      sortOption === option && styles.sortMenuItemTextActive,
+                    ]}>
+                    {option}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
+      </View>
+
       <FlatList
-        data={songs}
+        data={filteredAndSortedSongs}
         keyExtractor={(item) => item.id}
         renderItem={renderSong}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[
+          styles.list,
+          filteredAndSortedSongs.length === 0 && styles.emptyList,
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isLoadingSongs}
+            onRefresh={loadSongs}
+            tintColor={Colors.primary}
+          />
+        }
+        ListEmptyComponent={
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>
+              {songs.length === 0
+                ? 'No songs found'
+                : 'No songs match your search'}
+            </Text>
+          </View>
+        }
       />
     </View>
   );
@@ -145,6 +263,78 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  header: {
+    paddingHorizontal: Spacing.base,
+    paddingTop: Spacing.base,
+    paddingBottom: Spacing.sm,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceVariant,
+    borderRadius: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    height: 44,
+  },
+  searchIcon: {
+    fontSize: 16,
+    marginRight: Spacing.sm,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 16,
+    color: Colors.text,
+    height: '100%',
+  },
+  clearIcon: {
+    fontSize: 16,
+    color: Colors.textSecondary,
+    padding: Spacing.xs,
+  },
+  sortContainer: {
+    marginTop: Spacing.sm,
+    position: 'relative',
+  },
+  sortButton: {
+    alignSelf: 'flex-start',
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.divider,
+  },
+  sortButtonText: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+  },
+  sortMenu: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    backgroundColor: Colors.surface,
+    borderRadius: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.divider,
+    marginTop: Spacing.xs,
+    zIndex: 100,
+    minWidth: 120,
+  },
+  sortMenuItem: {
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+  },
+  sortMenuItemActive: {
+    backgroundColor: Colors.surfaceVariant,
+  },
+  sortMenuItemText: {
+    fontSize: 14,
+    color: Colors.text,
+  },
+  sortMenuItemTextActive: {
+    color: Colors.primary,
+    fontWeight: '600',
   },
   centered: {
     flex: 1,
@@ -156,26 +346,46 @@ const styles = StyleSheet.create({
     marginTop: Spacing.base,
     color: Colors.textSecondary,
   },
-  subText: {
-    marginTop: Spacing.xs,
-    color: Colors.textTertiary,
-  },
   list: {
     padding: Spacing.base,
   },
+  emptyList: {
+    flex: 1,
+  },
   songItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingVertical: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.divider,
   },
-  retryButton: {
-    marginTop: Spacing.lg,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
-    borderRadius: Spacing.sm,
+  songInfo: {
+    flex: 1,
+    marginRight: Spacing.md,
   },
-  retryText: {
-    color: Colors.background,
+  songTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: Colors.text,
+  },
+  songArtist: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  playIcon: {
+    fontSize: 16,
+    color: Colors.textSecondary,
+  },
+  emptyState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxxl,
+  },
+  emptyText: {
+    fontSize: 16,
+    color: Colors.textSecondary,
   },
 });
