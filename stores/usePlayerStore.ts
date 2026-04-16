@@ -28,6 +28,11 @@ interface PlayerState {
   previous: () => Promise<void>;
   seek: (positionMs: number) => Promise<void>;
   setQueue: (songs: Song[], startIndex?: number) => void;
+  playNext: (song: Song) => void;
+  addToQueue: (song: Song) => void;
+  playNow: (song: Song) => Promise<void>;
+  removeFromQueue: (index: number) => void;
+  clearQueue: () => void;
   toggleRepeat: () => void;
   toggleShuffle: () => void;
   setError: (error: string | null) => void;
@@ -186,6 +191,52 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
   setQueue: (songs, startIndex = 0) => {
     set({ queue: songs, queueIndex: startIndex, currentSong: songs[startIndex] || null });
+  },
+
+  playNext: (song: Song) => {
+    const { queue, queueIndex } = get();
+    const newQueue = [...queue];
+    newQueue.splice(queueIndex + 1, 0, song);
+    set({ queue: newQueue });
+  },
+
+  addToQueue: (song: Song) => {
+    const { queue } = get();
+    set({ queue: [...queue, song] });
+  },
+
+  playNow: async (song: Song) => {
+    const { currentSong, queue, sound } = get();
+    if (!sound || !currentSong) {
+      await get().playSong(song);
+      return;
+    }
+    const currentIndex = queue.findIndex((s) => s.id === currentSong.id);
+    const newQueue = [...queue];
+    newQueue.splice(currentIndex + 1, 0, song);
+    set({ queue: newQueue, queueIndex: currentIndex + 1, currentSong: song });
+    try {
+      await loadAndPlaySound(sound, song.uri);
+    } catch {
+      set({ error: 'playback_failed' });
+    }
+  },
+
+  removeFromQueue: (index: number) => {
+    const { queue, queueIndex } = get();
+    const newQueue = queue.filter((_, i) => i !== index);
+    let newIndex = queueIndex;
+    if (index < queueIndex) {
+      newIndex = queueIndex - 1;
+    } else if (index === queueIndex) {
+      newIndex = Math.min(queueIndex, newQueue.length - 1);
+    }
+    set({ queue: newQueue, queueIndex: newIndex });
+  },
+
+  clearQueue: () => {
+    const { currentSong } = get();
+    set({ queue: currentSong ? [currentSong] : [], queueIndex: 0 });
   },
 
   toggleRepeat: () =>
