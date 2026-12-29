@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Colors } from '@/utils/colors';
 import { Spacing } from '@/utils/spacing';
+import { formatListSummary } from '@/utils/formatSummary';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import { useLibraryStore } from '@/stores/useLibraryStore';
 import type { Song } from '@/types/Song';
@@ -36,7 +37,7 @@ export default function LikedSongsScreen() {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <Stack.Screen options={{ title: 'Liked Songs' }} />
       <View style={styles.info}>
-        <Text style={styles.infoText}>{likedSongs.length} {likedSongs.length === 1 ? 'song' : 'songs'}</Text>
+        <Text style={styles.infoText}>{formatListSummary(likedSongs)}</Text>
       </View>
       <FlatList
         data={likedSongs}
