@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Colors } from '@/utils/colors';
 import { Spacing } from '@/utils/spacing';
+import { formatListSummary } from '@/utils/formatSummary';
 import { usePlayerStore } from '@/stores/usePlayerStore';
 import type { Song } from '@/types/Song';
 
@@ -34,7 +35,7 @@ export default function SystemAlbumScreen() {
       <Stack.Screen options={{ title: albumName || 'Album' }} />
       <View style={styles.info}>
         <View style={styles.infoRow}>
-          <Text style={styles.infoText}>{albumSongs.length} {albumSongs.length === 1 ? 'song' : 'songs'}</Text>
+          <Text style={styles.infoText}>{formatListSummary(albumSongs)}</Text>
           <TouchableOpacity style={styles.playAllButton} onPress={handlePlayAll}>
             <MaterialIcons name="play-arrow" size={16} color={Colors.background} /><Text style={styles.playAllButtonText}> Play All</Text>
           </TouchableOpacity>
